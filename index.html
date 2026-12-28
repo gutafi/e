@@ -537,6 +537,7 @@ html body .au2 #gg{box-shadow:none!important}
 .ps .sgn td{height:62px;vertical-align:top}
 .pp .pp-end .pp-nt{border:1px solid #cfcac2;border-radius:12px;padding:10px 14px}
 .pp .pp-tb tbody tr:nth-child(even) td{background:#fff}
+#pr .pp+.pp{break-before:page;page-break-before:always}
 @media print{html,body,#pr{background:#fff!important}.pp.ps{min-height:265mm;padding-bottom:12mm!important;box-sizing:border-box}.pp.wide{min-height:0}}
 #stt{flex-wrap:wrap}
 .n-hd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}.n-hd>div:first-child{flex:1;min-width:160px}.n-hd h1{margin:0;font-size:24px}
@@ -1136,18 +1137,39 @@ async function list(ctx, type) {
   let rows = docsAll.filter(d => d.type === type); const isGhost = d => !d.status || (d.status === 'draft' && !d.partyId && !(d.items || []).some(i => i && i.name)); const ghosts = rows.filter(isGhost);
   ctx.ghFn = async () => { if (!(await confirmBox('حذف ' + ghosts.length + ' مسودة فارغة نهائياً؟'))) return; for (const g of ghosts) await F.deleteDoc(D(ctx.S, 'docs', g.id)); toast('تم الحذف', 'ok'); ctx.draw(); };
   ctx.impFn = window.__impFn = () => importDlg(ctx, type); window.__ghFn = null; if (!window.__ghL) { window.__ghL = 1; document.addEventListener('click', e => { if (e.target.closest('#gh') && ctx.ghFn) ctx.ghFn(); if (e.target.closest('#docimp') && window.__impFn) window.__impFn(); }); } const T = TYPES[type]; const invLike = type === 'invoice' || type === 'purchase', quote = type === 'quote';
-  let term = sessionStorage.q || ''; sessionStorage.q = ''; let tab = 'all', who = '', V = {}, open = false; const kinds = {}; try { (await all(S, 'customers')).forEach(c => kinds[c.id] = c.kind); } catch { }
+  let term = sessionStorage.q || ''; sessionStorage.q = ''; let tab = 'all', who = '', V = {}, open = false, cc = '', picking = false; const picked = new Set(); const ccs = invLike ? await all(S, 'costCenters').catch(() => []) : [];
+  const ccMains = ccs.filter(c => !c.parentId || !ccs.some(p => p.id === c.parentId)).sort((a, b) => String(a.code || a.name).localeCompare(String(b.code || b.name), 'ar', { numeric: true }));
+  const ccOf = d => [...(d.ccAlloc || []).map(a => a.id), d.costCenterId, ...(d.items || []).map(i => i?.costCenterId)].filter(Boolean);
+  const inCc = d => { if (!cc) return true; const mine = ccOf(d); if (cc === '-') return !mine.some(id => ccs.some(c => c.id === id)); const ids = [cc, ...ccs.filter(c => c.parentId === cc).map(c => c.id)]; return mine.some(id => ids.includes(id)); };
+  const printMany = async docs => {
+    if (!docs.length) return toast('حدّد فاتورة واحدة على الأقل', 'bad');
+    const [tpl, parties, members_] = await Promise.all([one(S, 'settings', 'templates').catch(() => null), all(S, type === 'purchase' ? 'suppliers' : 'customers'), all(S, 'members')]);
+    const list_ = [...docs].sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.number || '').localeCompare(b.number || '', 'en', { numeric: true }));
+    const pages = list_.map(d => PR.sheet(S, { ...PR.docSpec(S, d, { tpl, party: parties.find(p => p.id === d.partyId), members: members_ }), by: S.member?.name || '' })).join('');
+    let el = document.getElementById('pr'); if (!el) { el = document.createElement('div'); el.id = 'pr'; document.body.append(el); }
+    el.innerHTML = pages; document.getElementById('pgs')?.remove(); const t = document.title; document.title = (type === 'purchase' ? 'فواتير الشراء ' : 'الفواتير ') + today() + ' (' + list_.length + ')';
+    const back = () => { document.title = t; window.removeEventListener('afterprint', back); }; window.addEventListener('afterprint', back);
+    list_.filter(d => d.status === 'issued').forEach(d => F.updateDoc(D(S, 'docs', d.id), { lastPrintedBy: S.member?.name || '', lastPrintedById: S.user.uid, lastPrintedAt: F.serverTimestamp(), printCount: F.increment(1) }).catch(() => { }));
+    logAct(S, 'doc_print', `طبع ${list_.length} مستند دفعة واحدة`);
+    await Promise.all([...el.querySelectorAll('img')].map(i => i.decode().catch(() => { }))); setTimeout(() => window.print(), 80);
+  }; const kinds = {}; try { (await all(S, 'customers')).forEach(c => kinds[c.id] = c.kind); } catch { }
   const adv = d => (!V.cu || d.partyName === V.cu) && (!V.it || (d.items || []).some(i => (i?.name || '').toLowerCase().includes(V.it.toLowerCase()))) && (!V.from || d.date >= V.from) && (!V.to || d.date <= V.to) && (!V.min || d.total >= +V.min) && (!V.max || d.total <= +V.max) && (!V.kind || kinds[d.partyId] === V.kind);
   const tabs = quote ? [['all', 'الكل'], ['draft', 'مسودات'], ['pending', 'لم تُحوَّل'], ['converted', 'تم تحويلها'], ['void', 'ملغاة']] : invLike ? [['all', 'الكل'], ['draft', 'مسودات'], ['unpaid', 'غير مدفوعة'], ['partial', 'مدفوعة جزئياً'], ['paid', 'مدفوعة'], ['void', 'ملغاة']] : [['all', 'الكل'], ['draft', 'مسودات'], ['issued', 'صادرة'], ['void', 'ملغاة']];
   const owner = d => d.salesRepId || d.createdBy || '';
   const match = d => tab === 'all' || (tab === 'draft' || tab === 'void' ? d.status === tab : tab === 'issued' ? d.status === 'issued' : tab === 'paid' ? d.status === 'issued' && (d.paid || 0) >= d.total - 0.005 : tab === 'partial' ? d.status === 'issued' && (d.paid || 0) > 0 && (d.paid || 0) < d.total - 0.005 : tab === 'unpaid' ? d.status === 'issued' && !(d.paid > 0) : tab === 'converted' ? d.status === 'issued' && !!d.convertedTo : tab === 'pending' ? d.status === 'issued' && !d.convertedTo : true);
   const SMM = { draft: ['مسودة', 'pw'], issued: ['صادر', ''], void: ['ملغي', 'pd'] };
   const draw = () => {
-    const l = rows.filter(d => match(d) && adv(d) && (!who || owner(d) === who) && (!term || ((d.number || '') + (d.partyName || '') + (d.notes || '') + (d.salesRepName || '') + (d.supplierInvoiceNo || '')).includes(term))).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-    ctx.c.innerHTML = head(type === 'purchase' ? 'المشتريات' : 'المبيعات', 'إدارة ' + (type === 'invoice' ? 'الفواتير' : quote ? 'عروض الأسعار' : type === 'delivery' ? 'سندات التسليم' : type === 'return' ? 'فواتير المرتجع' : 'فواتير الشراء'), (type === 'return' ? '' : `<a class="btn" href="#/doc/new/${type}">${ic('pl')} إنشاء ${T[0]}</a>`) + (type === 'return' ? '' : '<button class="btn b2" id="docimp">استيراد بيانات</button>') + (ghosts.length ? `<button class="btn b2" id="gh">حذف المسودات الفارغة (${ghosts.length})</button>` : '')) + (invLike ? (() => { const I = rows.filter(d => d.status === 'issued'), a = I.reduce((t, d) => t + (d.total || 0), 0), p = I.reduce((t, d) => t + (d.paid || 0), 0); return `<div class="n-tiles"><div class="n-tile"><small>إجمالي الفواتير (${I.length})</small><b>${money(a)}</b></div><div class="n-tile"><small>المسدد</small><b>${money(p)}</b></div><div class="n-tile hi"><small>المتبقي</small><b>${money(a - p)}</b></div></div>`; })() : '') + `<div class="tabs">${tabs.map(t => `<a href="#" data-t="${t[0]}" class="${tab === t[0] ? 'on' : ''}">${t[1]}</a>`).join('')}</div><div class="row" style="margin-bottom:8px"><select class="inp" data-v="cu" style="width:220px"><option value="">${type === 'purchase' ? 'كل الموردين' : 'كل العملاء'}</option>${[...new Set(rows.map(d => d.partyName).filter(Boolean))].sort().map(n => `<option ${V.cu === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><button class="btn b2" id="advb">بحث متقدم</button><button class="btn b2" id="advx">مسح</button></div><div class="x-grid card" id="advp" style="${open ? '' : 'display:none'}">${[['it', 'تحتوي على بند', 'text'], ['from', 'من تاريخ', 'date'], ['to', 'إلى تاريخ', 'date'], ['min', 'الإجمالي من', 'number'], ['max', 'الإجمالي إلى', 'number']].map(f => `<label class="sm">${f[1]}<input class="inp" data-v="${f[0]}" type="${f[2]}" value="${esc(V[f[0]] || '')}"></label>`).join('')}${type === 'purchase' ? '' : `<label class="sm">نوع العميل<select class="inp" data-v="kind"><option value="">الكل</option>${['فرد', 'شركة', 'مقاولات'].map(k => `<option ${V.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>`}</div><div class="row" style="margin-bottom:12px"><div class="sr">${ic('se')}<input id="t" value="${esc(term)}" placeholder="ابحث برقم المستند أو الاسم"></div>${S.member.role === 'owner' || true ? `<select class="inp" id="wh" style="width:200px"><option value="">كل المحاسبين</option>${members.filter(m => m.role !== 'driver').map(m => `<option value="${m.id}" ${who === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` : ''}<span class="pl pi">${l.length} مستند</span></div><div class="card tw"><table><tr><th>الرقم</th><th>${type === 'purchase' ? 'المورد' : 'العميل'}</th><th>التاريخ</th>${type === 'delivery' ? '' : '<th>المبلغ</th>'}<th>المسؤول</th><th>الحالة</th><th></th></tr>${l.map(d => `<tr><td><a href="#/doc/${d.id}"><b>${esc(d.number || 'مسودة')}</b></a></td><td>${esc(d.partyName)}</td><td>${esc(d.date)}</td>${type === 'delivery' ? '' : `<td><b>${money(d.total)}</b></td>`}<td class="sm">${esc(d.salesRepName || d.createdByName || '—')}</td><td>${d.status === 'issued' && invLike ? payBadge(d) : badge(...(SMM[d.status] || ['غير مكتمل', 'pw']))}${quote && d.status === 'issued' ? (d.convertedTo ? ` <a class="pst ok" href="#/doc/${d.convertedTo}">${ic('ck', 13)} حُوّل إلى فاتورة</a>` : ` <span class="pst idle">لم يُحوَّل</span>`) : ''}</td><td><button class="btn b2 bs kb" data-k="${d.id}" title="خيارات">${ic('dots', 16)}</button></td></tr>`).join('') || '<tr><td colspan=7 class="mu">لا توجد مستندات</td></tr>'}</table></div>`;
+    const l = rows.filter(d => match(d) && adv(d) && inCc(d) && (!who || owner(d) === who) && (!term || ((d.number || '') + (d.partyName || '') + (d.notes || '') + (d.salesRepName || '') + (d.supplierInvoiceNo || '')).includes(term))).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    ctx.c.innerHTML = head(type === 'purchase' ? 'المشتريات' : 'المبيعات', 'إدارة ' + (type === 'invoice' ? 'الفواتير' : quote ? 'عروض الأسعار' : type === 'delivery' ? 'سندات التسليم' : type === 'return' ? 'فواتير المرتجع' : 'فواتير الشراء'), (type === 'return' ? '' : `<a class="btn" href="#/doc/new/${type}">${ic('pl')} إنشاء ${T[0]}</a>`) + (type === 'return' ? '' : '<button class="btn b2" id="docimp">استيراد بيانات</button>') + (ghosts.length ? `<button class="btn b2" id="gh">حذف المسودات الفارغة (${ghosts.length})</button>` : '')) + (invLike ? (() => { const I = rows.filter(d => d.status === 'issued'), a = I.reduce((t, d) => t + (d.total || 0), 0), p = I.reduce((t, d) => t + (d.paid || 0), 0); return `<div class="n-tiles"><div class="n-tile"><small>إجمالي الفواتير (${I.length})</small><b>${money(a)}</b></div><div class="n-tile"><small>المسدد</small><b>${money(p)}</b></div><div class="n-tile hi"><small>المتبقي</small><b>${money(a - p)}</b></div></div>`; })() : '') + `<div class="tabs">${tabs.map(t => `<a href="#" data-t="${t[0]}" class="${tab === t[0] ? 'on' : ''}">${t[1]}</a>`).join('')}</div><div class="row" style="margin-bottom:8px"><select class="inp" data-v="cu" style="width:220px"><option value="">${type === 'purchase' ? 'كل الموردين' : 'كل العملاء'}</option>${[...new Set(rows.map(d => d.partyName).filter(Boolean))].sort().map(n => `<option ${V.cu === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${invLike && ccs.length ? `<select class="inp" id="ccf" style="width:220px"><option value="">كل مراكز التكلفة</option>${ccMains.map(m => [m, ...ccs.filter(c => c.parentId === m.id)].map(c => `<option value="${c.id}" ${cc === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')).join('')}<option value="-" ${cc === '-' ? 'selected' : ''}>بدون مركز تكلفة</option></select>` : ''}<button class="btn b2" id="advb">بحث متقدم</button><button class="btn b2" id="advx">مسح</button></div><div class="x-grid card" id="advp" style="${open ? '' : 'display:none'}">${[['it', 'تحتوي على بند', 'text'], ['from', 'من تاريخ', 'date'], ['to', 'إلى تاريخ', 'date'], ['min', 'الإجمالي من', 'number'], ['max', 'الإجمالي إلى', 'number']].map(f => `<label class="sm">${f[1]}<input class="inp" data-v="${f[0]}" type="${f[2]}" value="${esc(V[f[0]] || '')}"></label>`).join('')}${type === 'purchase' ? '' : `<label class="sm">نوع العميل<select class="inp" data-v="kind"><option value="">الكل</option>${['فرد', 'شركة', 'مقاولات'].map(k => `<option ${V.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>`}</div><div class="row" style="margin-bottom:12px"><div class="sr">${ic('se')}<input id="t" value="${esc(term)}" placeholder="ابحث برقم المستند أو الاسم"></div>${S.member.role === 'owner' || true ? `<select class="inp" id="wh" style="width:200px"><option value="">كل المحاسبين</option>${members.filter(m => m.role !== 'driver').map(m => `<option value="${m.id}" ${who === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` : ''}<span class="pl pi">${l.length} مستند</span></div>${invLike ? `<div class="row sel-bar" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">${picking ? `<button type="button" class="btn b2" id="selall">${l.length && l.every(d => picked.has(d.id)) ? 'إلغاء تحديد الكل' : 'تحديد الكل (' + l.length + ')'}</button><button type="button" class="btn" id="selpr">${ic('pr', 16)} طباعة المحدد PDF (${l.filter(d => picked.has(d.id)).length})</button><button type="button" class="btn b2" id="selx">إغلاق التحديد</button>` : '<button type="button" class="btn b2" id="selon">☑ تحديد</button>'}${cc ? `<span class="pl">إجمالي المعروض: ${money(l.filter(d => d.status === 'issued').reduce((t, d) => t + (d.total || 0), 0))}</span>` : ''}</div>` : ''}<div class="card tw"><table><tr>${picking ? '<th style="width:44px"></th>' : ''}<th>الرقم</th><th>${type === 'purchase' ? 'المورد' : 'العميل'}</th><th>التاريخ</th>${type === 'delivery' ? '' : '<th>المبلغ</th>'}<th>المسؤول</th><th>الحالة</th><th></th></tr>${l.map(d => `<tr>${picking ? `<td><input type="checkbox" data-sel="${d.id}" ${picked.has(d.id) ? 'checked' : ''} style="width:22px;height:22px" aria-label="تحديد"></td>` : ''}<td><a href="#/doc/${d.id}"><b>${esc(d.number || 'مسودة')}</b></a></td><td>${esc(d.partyName)}</td><td>${esc(d.date)}</td>${type === 'delivery' ? '' : `<td><b>${money(d.total)}</b></td>`}<td class="sm">${esc(d.salesRepName || d.createdByName || '—')}</td><td>${d.status === 'issued' && invLike ? payBadge(d) : badge(...(SMM[d.status] || ['غير مكتمل', 'pw']))}${quote && d.status === 'issued' ? (d.convertedTo ? ` <a class="pst ok" href="#/doc/${d.convertedTo}">${ic('ck', 13)} حُوّل إلى فاتورة</a>` : ` <span class="pst idle">لم يُحوَّل</span>`) : ''}</td><td><button class="btn b2 bs kb" data-k="${d.id}" title="خيارات">${ic('dots', 16)}</button></td></tr>`).join('') || '<tr><td colspan=7 class="mu">لا توجد مستندات</td></tr>'}</table></div>`;
     qa('[data-t]').forEach(a => a.onclick = e => { e.preventDefault(); tab = a.dataset.t; draw(); });
     q('#t').oninput = e => { term = e.target.value; draw(); const t = q('#t'); t.focus(); t.setSelectionRange(term.length, term.length); };
-    qa('[data-v]').forEach(x => x.onchange = () => { V[x.dataset.v] = x.value; draw(); }); q('#advb').onclick = () => { open = !open; q('#advp').style.display = open ? '' : 'none'; }; q('#advx').onclick = () => { V = {}; term = ''; who = ''; draw(); };
+    qa('[data-v]').forEach(x => x.onchange = () => { V[x.dataset.v] = x.value; draw(); }); q('#advb').onclick = () => { open = !open; q('#advp').style.display = open ? '' : 'none'; }; q('#advx').onclick = () => { V = {}; term = ''; who = ''; cc = ''; draw(); };
+    const cf = q('#ccf'); if (cf) cf.onchange = e => { cc = e.target.value; picked.clear(); draw(); };
+    const on_ = (id, f) => { const b = q(id); if (b) b.onclick = f; };
+    on_('#selon', () => { picking = true; draw(); }); on_('#selx', () => { picking = false; picked.clear(); draw(); });
+    on_('#selall', () => { const every = l.every(d => picked.has(d.id)); l.forEach(d => every ? picked.delete(d.id) : picked.add(d.id)); draw(); });
+    on_('#selpr', () => printMany(l.filter(d => picked.has(d.id))).catch(e => { console.error(e); toast('تعذر إعداد الطباعة', 'bad'); }));
+    qa('[data-sel]').forEach(x => x.onchange = () => { x.checked ? picked.add(x.dataset.sel) : picked.delete(x.dataset.sel); draw(); });
     const wh = q('#wh'); if (wh) wh.onchange = e => { who = e.target.value; draw(); };
     qa('.kb').forEach(b => b.onclick = () => { const d = rows.find(r => r.id === b.dataset.k); const go = x => () => ctx.go('#/doc/' + d.id + x);
       kebab(b, [{ t: 'عرض', i: 'eye', fn: go(d.status === 'draft' ? '?x=view' : '') }, (type === 'invoice' || type === 'quote' || type === 'purchase') && d.status !== 'void' && { t: 'الحالة', i: 'in', fn: () => statusDlg(ctx, d) }, d.status === 'draft' && { t: 'تعديل', i: 'ed', fn: go('') }, d.status !== 'void' && { t: 'طباعة', i: 'pr', fn: go('?x=print') },
@@ -1838,7 +1860,7 @@ async function route() {
   qa('.sub').forEach(s => { if (q('a.on', s)) { s.classList.add('op'); q('[data-g="' + s.id.slice(2) + '"]')?.classList.add('op'); } });
   q('#sd').classList.remove('open'); const c = ctx.c;
   if (g && (g === 'owner' ? !isOwner() : hidden(g))) { c.innerHTML = '<div class="card">هذا القسم غير متاح لحسابك. تواصل مع مالك المنشأة.</div>'; return; }
-  if (p[0] === 'branchops' && !bxPaid()) { c.innerHTML = head('المنشأة', 'عمليات الفروع') + lockedNote(); return; }
+  if (p[0] === 'branchops' && !bxPaid()) { location.replace('#/'); return; }
   c.innerHTML = '<div class="mu">جارٍ التحميل…</div>';
   try {
     const V = { branchops: branchOpsPage, home: () => isOwner() && matchMedia('(max-width:700px)').matches ? ownerHome() : home(), branches: () => globalThis.QB.page(S, c), customers: () => crud(CFG.customers, h.includes('?new')), 'customer-settings': () => crud(CFG.cset), products, activity, suppliers: () => crud(CFG.suppliers), expenses: () => expPage(), costcenters: () => ccPage(), vehicles: () => crud(CFG.vehicles), pricelists, employees, payroll: () => payroll(), roles, branch: () => ctx.go('#/home'), dispatch: () => DISP.page(ctx, S, 'list'), 'dispatch-report': () => DISP.page(ctx, S, 'report'), drivers: () => DRV.list(), driver: () => DRV.profile(p[1]), rep: () => p[1] === 'staff' ? staffReport(p[2]) : REP[p[1]](), templates, links, linksadmin, branchacc: () => branchFrame('branchacc'), dailyrep: () => branchFrame('dailyrep'), catalog: catalogPage, settings, backup: backupPage, receipts: () => DOCS.receipts(ctx), docs: () => DOCS.list(ctx, p[1]), doc: () => DOCS.editor(ctx, p[1] === 'new' ? { type: p[2] } : { id: p[1] }), customer: () => DOCS.statement(ctx, 'customer', p[1]), supplier: () => DOCS.statement(ctx, 'supplier', p[1]) };
@@ -1884,8 +1906,8 @@ async function bxLocked(date, branch) { if (isOwner()) return false; const c = a
 function bxSidebar() {
   if (!['owner', 'accountant'].includes(S.member?.role)) return; const set = document.querySelector('#sd [data-g1="settings"]'); if (!set) return;
   let a = document.getElementById('bxnav');
+  if (!bxPaid()) { a?.remove(); qa('[data-bxq]').forEach(b => { b.style.display = 'none'; }); return; }
   if (!a) { a = document.createElement('a'); a.id = 'bxnav'; a.className = 'gr'; a.href = '#/branchops'; a.dataset.h = '#/branchops'; set.before(a); }
-  if (!bxPaid()) { a.style.display = ''; a.innerHTML = `${ic('swap')}<span>عمليات الفروع 🔒</span>`; qa('[data-bxq]').forEach(b => { b.style.display = 'none'; }); return; }
   const show = isOwner() || BX.cfg.on; a.style.display = show ? '' : 'none';
   const n = bxList().filter(o => o.status === 'pending' && (bxOwnerAll() || o.to === bxMe())).length;
   a.innerHTML = `${ic('swap')}<span>عمليات الفروع</span>${n ? `<span class="bx-n">${n}</span>` : ''}`;
@@ -2869,10 +2891,10 @@ const REP = {
   async staff() { const [ms, d, cu, pr, rp] = await Promise.all([all(S, 'members'), all(S, 'docs'), all(S, 'customers'), all(S, 'products'), all(S, 'driverReports')]); const A = ms.filter(m => m.role === 'accountant' || m.role === 'owner'), Dr = ms.filter(m => m.role === 'driver'); ctx.c.innerHTML = head('التقارير', 'تقارير الموظفين') + `<div class="card tw"><h3>المحاسبون</h3><table><tr><th>الموظف</th><th>فواتير</th><th>المبيعات</th><th>أصناف أضافها</th><th>عملاء أضافهم</th></tr>${A.map(m => { const inv = d.filter(x => x.type === 'invoice' && issued(x) && x.createdBy === m.id); return `<tr><td><b>${esc(m.name)}</b></td><td>${inv.length}</td><td>${money(sum(inv, x => x.total))}</td><td>${pr.filter(x => x.createdBy === m.id).length}</td><td>${cu.filter(x => x.createdBy === m.id).length}</td></tr>`; }).join('')}</table></div><div class="card tw"><h3>السائقون</h3><table><tr><th>السائق</th><th>الطلبيات المكتملة</th><th>المتعثرة</th><th>أيام العمل</th></tr>${Dr.map(m => { const r = rp.filter(x => x.driverUid === m.id); return `<tr><td><b>${esc(m.name)}</b></td><td>${sum(r, x => x.completed)}</td><td>${sum(r, x => x.failed)}</td><td>${r.length}</td></tr>`; }).join('')}</table></div>`; }
 };
 // ---------------- templates & settings
-const tabsT = act => `<div class="tabs no-print" style="margin-bottom:12px"><a href="#/templates" class="${act === 't' ? 'on' : ''}">القوالب</a><a href="#/links" class="${act === 'l' ? 'on' : ''}">الروابط</a>${isOwner() ? `<a href="#/linksadmin" class="${act === 'a' ? 'on' : ''}">إدارة الروابط</a>` : ''}${['owner', 'accountant'].includes(S.member.role) ? [['b', 'branchacc', 'عميل سريع'], ['d', 'dailyrep', 'التقرير اليومي'], ['c', 'catalog', 'الكتالوج']].map(x => `<a href="#/${x[1]}" class="${act === x[0] ? 'on' : ''}">${x[2]}${FT.has(S, x[1]) ? '' : ' 🔒'}</a>`).join('') : ''}</div>`;
-const lockedNote = (t = '') => `<div class="card"><h3>${t ? t + ' — ' : ''}ميزة مدفوعة 🔒</h3>${FT.lockedBody(S)}</div>`;
+const tabsT = act => `<div class="tabs no-print" style="margin-bottom:12px"><a href="#/templates" class="${act === 't' ? 'on' : ''}">القوالب</a><a href="#/links" class="${act === 'l' ? 'on' : ''}">الروابط</a>${isOwner() ? `<a href="#/linksadmin" class="${act === 'a' ? 'on' : ''}">إدارة الروابط</a>` : ''}${['owner', 'accountant'].includes(S.member.role) ? [['b', 'branchacc', 'عميل سريع'], ['d', 'dailyrep', 'التقرير اليومي'], ['c', 'catalog', 'الكتالوج']].filter(x => FT.has(S, x[1])).map(x => `<a href="#/${x[1]}" class="${act === x[0] ? 'on' : ''}">${x[2]}</a>`).join('') : ''}</div>`;
+
 async function catalogPage() {
-  if (!['owner', 'accountant'].includes(S.member.role) || !FT.has(S, 'catalog')) { ctx.c.innerHTML = head('القوالب', 'الكتالوج') + tabsT('c') + lockedNote(); return; }
+  if (!['owner', 'accountant'].includes(S.member.role) || !FT.has(S, 'catalog')) { location.replace('#/templates'); return; }
   ctx.c.innerHTML = head('القوالب', 'الكتالوج') + tabsT('c') + '<div id="kbox"></div>';
   await CAT.page(q('#kbox'), S);
 }
@@ -2908,7 +2930,7 @@ const brTheme = () => {
 async function branchFrame(key) {
   const [id, title, act] = BR[key];
   if (!['owner', 'accountant'].includes(S.member.role)) { ctx.c.innerHTML = head('القوالب', title) + '<div class="note">هذا القسم للمالك والمحاسبين فقط.</div>'; return; }
-  if (!FT.has(S, key)) { ctx.c.innerHTML = head('القوالب', title) + tabsT(act) + lockedNote(); return; }
+  if (!FT.has(S, key)) { location.replace('#/templates'); return; }
   ctx.c.innerHTML = head('القوالب', title) + tabsT(act) + '<div class="note sm no-print" id="bst">جارٍ التحميل…</div><iframe id="bfr" style="width:100%;height:calc(100vh - 190px);min-height:520px;border:1px solid var(--bd);border-radius:14px;background:var(--card)"></iframe>';
   const st = q('#bst'), fr = q('#bfr'), say = t => { st.textContent = t; };
   let cur;
@@ -2931,7 +2953,7 @@ async function templates() {
   const saveAll = async () => { await F.setDoc(D(S, 'settings', 'templates'), { ...cur, special: sp }); S.special = { ...sp }; };
   const demo = () => PR.sheet(S, { _sp: 1, title: 'فاتورة مبيعات', titleEn: 'INVOICE', no: 'INV-2026-000001', date: today(), boxes: [{ t: 'العميل', te: 'Customer', rows: [['الاسم', 'عميل تجريبي'], ['الجوال', '05xxxxxxxx'], ['الرقم الضريبي', '3000000000']] }, { t: 'بيانات المستند', te: 'Details', rows: [['التاريخ', today()], ['الحالة', 'مسدد']] }], table: { cols: [{ h: '#', w: '5%', a: 'ctr' }, { h: 'البند', he: 'Item' }, { h: 'الوحدة', he: 'Unit', a: 'ctr', w: '10%' }, { h: 'الكمية', he: 'Qty', a: 'ctr', w: '10%' }, { h: 'السعر', he: 'Price', a: 'ctr', w: '14%' }, { h: 'الإجمالي', he: 'Total', a: 'ctr', w: '16%' }], rows: [['1', 'أسمنت 50 كجم', 'كيس', '100', '18.00', '1,800.00'], ['2', 'حديد تسليح 12 مم', 'طن', '2', '2,450.00', '4,900.00']] }, totals: [['الإجمالي', '6,700.00 ر.س', 'grand']], words: 'ستة آلاف وسبعمائة ريال سعودي فقط لا غير', signs: ['توقيع المستلم', 'المحاسب'] });
   const draw = () => {
-    ctx.c.innerHTML = head('القوالب', 'قوالب المستندات') + tabsT('t') + `${FT.has(S, 'special') ? '' : lockedNote('القالب الخاص')}<div class="tp-hero ${sp.on ? 'on' : ''}" ${FT.has(S, 'special') ? '' : 'style="display:none"'}><i>${ic('pr', 26)}</i><div class="tx"><b>القالب الخاص — أبيض وأسود احترافي</b><p>عند التفعيل يُطبَّق على كل الفواتير والسندات وعروض الأسعار وسندات التسليم وفواتير الشراء. وعند الإيقاف تعود المستندات لشكلها الطبيعي فوراً.</p></div><div class="row" style="gap:10px;flex-wrap:wrap"><label class="tp-sw"><input type="checkbox" id="spOn" ${sp.on ? 'checked' : ''} ${isOwner() ? '' : 'disabled'}><s></s><span>${sp.on ? 'مفعّل' : 'متوقف'}</span></label><button type="button" class="btn b2 bs" id="spPv">معاينة</button>${isOwner() ? '<button type="button" class="btn bs" id="spSt">إعدادات القالب</button>' : ''}</div></div><div class="tp-g2">${T.map(([k, t, i]) => { const v = cur[k] || {}; return `<button type="button" class="tp-b" data-k="${k}"><i>${ic(i, 20)}</i><b>قالب ${t}</b><small><em style="background:${esc(v.color || '#C2410C')}"></em>${esc(v.title || 'العنوان الافتراضي')}</small><span>تعديل القالب ←</span></button>`; }).join('')}</div>`;
+    ctx.c.innerHTML = head('القوالب', 'قوالب المستندات') + tabsT('t') + `<div class="tp-hero ${sp.on ? 'on' : ''}" ${FT.has(S, 'special') ? '' : 'style="display:none"'}><i>${ic('pr', 26)}</i><div class="tx"><b>القالب الخاص — أبيض وأسود احترافي</b><p>عند التفعيل يُطبَّق على كل الفواتير والسندات وعروض الأسعار وسندات التسليم وفواتير الشراء. وعند الإيقاف تعود المستندات لشكلها الطبيعي فوراً.</p></div><div class="row" style="gap:10px;flex-wrap:wrap"><label class="tp-sw"><input type="checkbox" id="spOn" ${sp.on ? 'checked' : ''} ${isOwner() ? '' : 'disabled'}><s></s><span>${sp.on ? 'مفعّل' : 'متوقف'}</span></label><button type="button" class="btn b2 bs" id="spPv">معاينة</button>${isOwner() ? '<button type="button" class="btn bs" id="spSt">إعدادات القالب</button>' : ''}</div></div><div class="tp-g2">${T.map(([k, t, i]) => { const v = cur[k] || {}; return `<button type="button" class="tp-b" data-k="${k}"><i>${ic(i, 20)}</i><b>قالب ${t}</b><small><em style="background:${esc(v.color || '#C2410C')}"></em>${esc(v.title || 'العنوان الافتراضي')}</small><span>تعديل القالب ←</span></button>`; }).join('')}</div>`;
     q('#spOn').onchange = async e => { sp.on = e.target.checked; try { await saveAll(); toast(sp.on ? 'تم تفعيل القالب الخاص على كل المستندات' : 'عاد القالب الطبيعي', 'ok'); } catch (er) { console.error(er); toast('تعذر الحفظ', 'bad'); sp.on = !sp.on; } draw(); };
     q('#spPv').onclick = () => modal({ title: 'معاينة القالب الخاص', wide: true, body: `<div class="pvm">${demo()}</div>` });
     const st = q('#spSt'); if (st) st.onclick = () => modal({ title: 'إعدادات القالب الخاص', wide: true, submit: 'حفظ',
@@ -2954,7 +2976,7 @@ async function settings() {
   const fld = (k, l, t = 'text', ph = '', v) => `<label class="f">${l}<input name="${k}" type="${t}" value="${esc(v ?? o[k] ?? (k === 'currency' ? 'ر.س' : ''))}" placeholder="${esc(ph)}"></label>`;
   const TABS = [['id', 'الهوية والشعار', 'tpl'], ['contact', 'بيانات التواصل', 'users'], ['fin', 'الضريبة والعملة', 'wallet'], ['clr', 'ألوان المستندات', 'pr'], ['acc', 'الفرع وكلمة المرور', 'gear'], ['ctr', 'العقد والاشتراك', 'ck']];
   const fAcc = own && FT.has(S, 'staffacc'), fStm = own && FT.has(S, 'staffstmt');
-  if (own) TABS.splice(5, 0, ['emps', 'حسابات الموظفين' + (fAcc || fStm ? '' : ' 🔒'), 'users']);
+  if (fAcc || fStm) TABS.splice(5, 0, ['emps', 'حسابات الموظفين', 'users']);
   ctx.c.innerHTML = head('الإعدادات', 'إعدادات المنشأة', '<button type="button" class="btn b2" id="fr">كشف شامل</button>') + `<div class="st-tabs" id="stt">${TABS.map((t, i) => `<button type="button" data-t="${t[0]}" class="${i ? '' : 'on'}">${ic(t[2], 16)} ${t[1]}</button>`).join('')}</div>
 <form id="f"><fieldset ${own ? '' : 'disabled'} style="border:0;padding:0;margin:0">
 <section class="st-p on" data-p="id"><div class="card st-card"><h3><i>${ic('tpl', 18)}</i> شعار المنشأة</h3><p class="st-sub">يظهر في ترويسة لوحة التحكم وفي وسط ترويسة الفواتير والكشوفات المطبوعة. يفضّل شعار بخلفية شفافة.</p><div class="st-logo"><div class="lg-box" id="lgb"></div><div class="fx"><label class="btn b2 bs" for="lgf">${ic('pl', 14)} رفع الشعار</label> <input type="file" id="lgf" accept="image/*" hidden> <button type="button" class="btn b2 bs" id="lgx">إزالة</button><div class="sm mu" style="margin-top:8px">عند رفع الشعار تُستخلص ألوانه تلقائياً لمستنداتك (تبويب «ألوان المستندات»).</div></div></div>
@@ -2996,16 +3018,15 @@ async function staffAccounts(canPass, canStm) {
   try { ms = await all(S, 'members'); } catch (e) { console.warn(e); box.textContent = 'تعذر تحميل الموظفين'; return; }
   const SM = { active: ['نشط', ''], suspended: ['موقوف', 'pw'], requested: ['بانتظار الاعتماد', 'pi'], rejected: ['مرفوض', 'pd'], removed: ['محذوف', 'pd'] };
   box.className = '';
-  if (!canPass && !canStm) { box.innerHTML = lockedNote(); return; }
-  box.innerHTML = [['driver', 'السائقون'], ['accountant', 'المحاسبون']].map(([r, t]) => { const l = ms.filter(m => m.role === r); return `<h4 class="em-h">${t} <span class="pl pi">${l.length}</span></h4>${l.map(m => `<div class="em-row"><div class="em-id"><b>${esc(m.name || '—')}</b><span dir="ltr">${esc(m.email || '—')}</span></div>${badge(...(SM[m.status] || ['—', '']))}<div class="em-act"><button type="button" class="btn b2 bs" data-pw="${m.id}">${canPass ? '🔑' : '🔒'} تغيير كلمة المرور</button><button type="button" class="btn bs" data-stm="${m.id}">${canStm ? ic('pr', 14) : '🔒'} طباعة كشف حساب</button></div></div>`).join('') || '<div class="mu sm">لا يوجد</div>'}`; }).join('');
+  if (!canPass && !canStm) { box.innerHTML = ''; return; }
+  box.innerHTML = [['driver', 'السائقون'], ['accountant', 'المحاسبون']].map(([r, t]) => { const l = ms.filter(m => m.role === r); return `<h4 class="em-h">${t} <span class="pl pi">${l.length}</span></h4>${l.map(m => `<div class="em-row"><div class="em-id"><b>${esc(m.name || '—')}</b><span dir="ltr">${esc(m.email || '—')}</span></div>${badge(...(SM[m.status] || ['—', '']))}<div class="em-act">${canPass ? `<button type="button" class="btn b2 bs" data-pw="${m.id}">🔑 تغيير كلمة المرور</button>` : ''}${canStm ? `<button type="button" class="btn bs" data-stm="${m.id}">${ic('pr', 14)} طباعة كشف حساب</button>` : ''}</div></div>`).join('') || '<div class="mu sm">لا يوجد</div>'}`; }).join('');
   qa('[data-pw]', box).forEach(b => b.onclick = async () => {
-    if (!canPass) return FT.locked(S);
     const m = ms.find(x => x.id === b.dataset.pw); if (!m?.email) return toast('لا يوجد بريد لهذا الموظف', 'bad');
     if (!(await confirmBox(`سيُرسل إلى ${m.email} رابط يعيّن منه ${m.name} كلمة مرور جديدة. هل ترسله؟`))) return;
     try { auth.languageCode = 'ar'; await A.sendPasswordResetEmail(auth, m.email); toast('أُرسل الرابط. يفحص الموظف بريده، ومنه البريد المزعج', 'ok'); logAct(S, 'payroll', 'أرسل رابط تغيير كلمة المرور إلى ' + m.name); }
     catch (e) { console.warn(e); toast('تعذر إرسال الرابط، حاول بعد قليل', 'bad'); }
   });
-  qa('[data-stm]', box).forEach(b => b.onclick = () => !canStm ? FT.locked(S) : stmtDialog(ms.find(x => x.id === b.dataset.stm)));
+  qa('[data-stm]', box).forEach(b => b.onclick = () => stmtDialog(ms.find(x => x.id === b.dataset.stm)));
 }
 const mName = m => new Date(m + '-01T12:00:00').toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric' });
 function stmtDialog(m) {
@@ -3494,12 +3515,63 @@ const FT = __r('features');
 function featView() {
   q('#c').innerHTML = `<div class="hd"><div class="fx"><div class="cr">المنصة</div><h1>الميزات المدفوعة</h1></div></div><div class="note sm">اختر منشأة لتفعيل الميزات، وتحديد المحاسبين المسموح لهم، ومدة الاشتراك، وإدارة بياناتها.</div><div class="pf-grid">${orgs.map(o => { const f = o.features || {}; const on = FT.LIST.filter(x => f[x[0]]); return `<div class="pf-c"><h3>${esc(o.name)}</h3><div class="sub2">${esc(o.ownerEmail || '')}</div><div class="pf-ch">${on.length ? on.map(x => `<span>${x[1]}</span>`).join('') : '<span>بدون ميزات</span>'}</div>${f.untilDate ? `<div class="sm mu">${FT.live(f) ? 'ينتهي' : 'انتهى'} ${esc(f.untilDate)}</div>` : ''}<button class="btn bs" data-open="${o.id}">إدارة</button></div>`; }).join('')}</div>`; bind();
 }
+// ===== تنزيل عملاء المنشأة في ملف Excel منسق (بدون مكتبات خارجية) =====
+const zipStore = files => {
+  const enc = new TextEncoder(), T = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  const crc = d => { let c = -1; for (let i = 0; i < d.length; i++) c = T[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+  const u = (...a) => { const out = []; a.forEach(([v, n]) => { for (let i = 0; i < n; i++) out.push((v >>> (8 * i)) & 255); }); return new Uint8Array(out); };
+  const parts = [], dir = []; let off = 0;
+  for (const [name, text] of files) {
+    const nm = enc.encode(name), d = enc.encode(text), c = crc(d);
+    const h = u([0x04034b50, 4], [20, 2], [0x800, 2], [0, 2], [0, 2], [33, 2], [c, 4], [d.length, 4], [d.length, 4], [nm.length, 2], [0, 2]);
+    parts.push(h, nm, d);
+    dir.push(u([0x02014b50, 4], [20, 2], [20, 2], [0x800, 2], [0, 2], [0, 2], [33, 2], [c, 4], [d.length, 4], [d.length, 4], [nm.length, 2], [0, 2], [0, 2], [0, 2], [0, 2], [0, 4], [off, 4]), nm);
+    off += h.length + nm.length + d.length;
+  }
+  const size = dir.reduce((t, x) => t + x.length, 0);
+  return new Blob([...parts, ...dir, u([0x06054b50, 4], [0, 2], [0, 2], [files.length, 2], [files.length, 2], [size, 4], [off, 4], [0, 2])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+};
+const xlsxTable = ({ sheet, title, sub, heads, widths, center, rows }) => {
+  const X = v => String(v ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+  const col = i => String.fromCharCode(65 + i), last = col(heads.length - 1), end = rows.length + 3;
+  const cell = (r, i, v, st) => `<c r="${col(i)}${r}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${X(v)}</t></is></c>`;
+  const row = (r, vals, st, ht) => `<row r="${r}"${ht ? ` ht="${ht}" customHeight="1"` : ''}>${vals.map((v, i) => cell(r, i, v, typeof st === 'function' ? st(i) : st)).join('')}</row>`;
+  const blank = v => [v, ...heads.slice(1).map(() => '')];
+  const ws = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}${end}"/><sheetViews><sheetView workbookViewId="0" rightToLeft="1"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${row(1, blank(title), 1, 30)}${row(2, blank(sub), 2, 20)}${row(3, heads, 3, 26)}${rows.map((v, n) => row(n + 4, v, i => (center.includes(i) ? 5 : 4) + (n % 2 ? 2 : 0))).join('')}</sheetData><autoFilter ref="A3:${last}${end}"/><mergeCells count="2"><mergeCell ref="A1:${last}1"/><mergeCell ref="A2:${last}2"/></mergeCells><pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  const font = (sz, color, b) => `<font>${b ? '<b/>' : ''}<sz val="${sz}"/><color rgb="${color}"/><name val="Arial"/></font>`;
+  const fill = c => `<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>`;
+  const xf = (f, fi, b, h) => `<xf numFmtId="49" fontId="${f}" fillId="${fi}" borderId="${b}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${h}" vertical="center" wrapText="1" readingOrder="2"/></xf>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="4">${font(11, 'FF1F1B17')}${font(16, 'FFC2410C', 1)}${font(10, 'FF6B645C')}${font(11, 'FFFFFFFF', 1)}</fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('FFC2410C')}${fill('FFFBF3EE')}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${['left', 'right', 'top', 'bottom'].map(k => `<${k} style="thin"><color rgb="FFD9D3CB"/></${k}>`).join('')}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xf(1, 0, 0, 'center')}${xf(2, 0, 0, 'center')}${xf(3, 2, 1, 'center')}${xf(0, 0, 1, 'right')}${xf(0, 0, 1, 'center')}${xf(0, 3, 1, 'right')}${xf(0, 3, 1, 'center')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', ct = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
+  return zipStore([
+    ['[Content_Types].xml', `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ct}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}styles+xml"/></Types>`],
+    ['_rels/.rels', `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${rel}"><bookViews><workbookView/></bookViews><sheets><sheet name="${X(sheet)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${X(sheet)}'!$A$3:$${last}$${end}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">'${X(sheet)}'!$3:$3</definedName></definedNames></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', styles], ['xl/worksheets/sheet1.xml', ws]]);
+};
+async function custExcel(o, btn) {
+  btn.disabled = true;
+  try {
+    const list = (await F.getDocs(F.collection(db, 'organizations', o.id, 'customers'))).docs.map(d => ({ ...d.data(), id: d.id })).filter(c => c.name);
+    if (!list.length) return toast('لا يوجد عملاء في هذه المنشأة', 'bad');
+    list.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+    const locs = (c, f) => (c.locations || []).filter(l => l && (l.name || l.url)).map((l, i, all_) => (all_.length > 1 ? (i + 1) + ') ' : '') + f(l)).join('\n');
+    const rows = list.map((c, i) => [i + 1, c.name, c.phone || '—', c.taxNo || '—', c.city || '', c.district || '', c.street || '', c.address || '', locs(c, l => (l.name || 'موقع') + (l.guard ? ' — الحارس: ' + l.guard : '')), locs(c, l => l.url || '—')]);
+    const name = String(o.name || 'المنشأة');
+    const blob = xlsxTable({ sheet: 'العملاء', title: 'قائمة عملاء ' + name, sub: `تاريخ الإصدار: ${today()}  •  عدد العملاء: ${list.length}`, heads: ['م', 'اسم العميل', 'رقم الهاتف', 'الرقم الضريبي', 'المدينة', 'الحي', 'الشارع', 'عنوان إضافي', 'مواقع المشاريع', 'روابط الخرائط'], widths: [6, 32, 18, 20, 14, 18, 20, 28, 30, 45], center: [0, 2, 3], rows });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'عملاء ' + name.replace(/[\\/:*?"<>|]/g, '-') + '.xlsx'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    toast('تم تنزيل ملف العملاء (' + list.length + ')', 'ok');
+  } catch (e) { console.error(e); toast('تعذّر تنزيل العملاء — تحقق من قواعد Firebase', 'bad'); }
+  finally { btn.disabled = false; }
+}
 async function featCard(o) {
   const box = q('#ft'); if (!box) return;
   let mem = []; try { mem = (await F.getDocs(F.collection(db, 'organizations', o.id, 'members'))).docs.map(d => ({ ...d.data(), id: d.id })).filter(m => m.role === 'accountant'); } catch (e) { console.warn(e); }
   if (!box.isConnected) return;
   const f = o.features || {};
   box.innerHTML = `<h3>الميزات المدفوعة</h3><form id="ff"><div class="sm mu">اضغط الزر للتفعيل أو الإيقاف، ويُحفظ مباشرة.</div><div class="sw-list">${FT.LIST.map(x => `<label class="sw-row"><span>${x[1]}</span><input type="checkbox" class="sw" name="${x[0]}" ${f[x[0]] ? 'checked' : ''}></label>`).join('')}</div><label class="f">ينتهي الاشتراك (اتركه فارغاً لبدون انتهاء)<input type="date" name="until" value="${esc(f.untilDate || '')}"></label><h4>المحاسبون المسموح لهم (المالك مشمول دائماً)</h4>${mem.length ? mem.map(m => `<label class="sw-row"><input type="checkbox" class="sw" style="order:2" data-u="${esc(m.id)}" ${f.users?.[m.id] ? 'checked' : ''}><span>${esc(m.name || m.email)}</span> <span class="mu sm">${esc(m.email || '')}</span></label>`).join('') : '<div class="mu sm">لا يوجد محاسبون في هذه المنشأة بعد.</div>'}<button class="btn" style="margin-top:12px">حفظ الميزات</button></form>
+  <h4>عملاء المنشأة</h4><button type="button" class="btn bs" id="cxl">تنزيل العملاء (Excel)</button>
   <h4>إدارة بيانات المنشأة</h4><div class="row" style="flex-wrap:wrap"><button class="btn b2 bs" data-m="catalog">الكتالوج</button><button class="btn b2 bs" data-m="branchacc">عميل سريع</button><button class="btn b2 bs" data-m="dailyrep">التقرير اليومي والشهري</button></div><div id="fm" style="margin-top:12px"></div>`;
   q('#ff', box).onsubmit = async e => {
     e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); const next = {};
@@ -3509,6 +3581,7 @@ async function featCard(o) {
     try { await R.set(R.ref(db, `organizations/${o.id}/features`), next); o.features = next; if (!next.catalog || !next.catPublic) await R.remove(R.ref(db, 'publicCatalogs/' + o.id)); else await __r('catalog').publish(orgS(o)); toast('تم حفظ الميزات', 'ok'); }
     catch (er) { console.error(er); toast('تعذّر الحفظ — تحقق من قواعد Firebase', 'bad'); }
   };
+  q('#cxl', box).onclick = e => custExcel(o, e.currentTarget);
   qa('input.sw', box).forEach(c => c.onchange = () => q('#ff', box).requestSubmit());
   qa('[data-m]', box).forEach(b => b.onclick = () => manageData(o, b.dataset.m, q('#fm', box)));
 }
@@ -3599,10 +3672,7 @@ __defs['features'] = () => {
   const LIST = [['catalog', 'الكتالوج'], ['catPublic', 'رابط الكتالوج للعملاء'], ['catPrint', 'طباعة الكتالوج'], ['branchacc', 'عميل سريع'], ['dailyrep', 'التقرير اليومي والشهري'], ['special', 'القوالب الخاصة'], ['staffacc', 'حسابات الموظفين وكلمات المرور'], ['staffstmt', 'كشف حساب الموظف الشامل'], ['branchops', 'عمليات الفروع']];
   const live = f => !f?.until || f.until > Date.now();
   const has = (S, k) => { const f = S.org?.features || {}; return !!f[k] && live(f) && (S.member?.role === 'owner' || (S.member?.role === 'accountant' && !!f.users?.[S.user.uid])); };
-  const waLink = S => `https://wa.me/${String(S.cfg?.whatsapp || __r('config').PLATFORM.whatsapp).replace(/\D/g, '').replace(/^00/, '')}?text=${encodeURIComponent('أرغب بالاشتراك في المميزات المدفوعة — منشأة ' + (S.org?.name || ''))}`;
-  const lockedBody = S => { const { esc } = __r('ui'); return `<p class="mu">هذه الميزة غير مفعّلة لحسابك. تواصل مع إدارة النظام للاشتراك.</p><a class="btn" target="_blank" rel="noopener" href="${esc(waLink(S))}">تواصل عبر واتساب</a><div class="sm mu" style="margin-top:8px">فريق دعم قطافي: <b dir="ltr">+${esc(waLink(S).split('/')[3].split('?')[0])}</b></div>`; };
-  const locked = S => __r('ui').modal({ title: 'ميزة مدفوعة 🔒', body: lockedBody(S), submit: 'حسناً', onSubmit: async () => { } });
-  return { LIST, has, live, lockedBody, locked };
+  return { LIST, has, live };
 };
 __defs['catalog'] = () => {
   const { db, F, R } = __r('firebase');
@@ -3939,7 +4009,7 @@ ${pages.map(([c, l], i) => `<section class="pg"><div class="band"></div><header>
       if (!m.set.lists.some(l => l.id === listId)) listId = '';
       const n = m.items.length, withImg = m.items.filter(p => p.img).length;
       box.innerHTML = `<div class="kt kt-bg" style="${vars(m.colors)};border-radius:24px;padding:14px">${hero(m.co, m.set)}${tickOf(m.set)}
-<div class="row" style="margin-bottom:10px;flex-wrap:wrap">${pub ? `<button class="btn" id="kcopy">نسخ الرابط</button><a class="btn b2" href="${esc(link())}" target="_blank" rel="noopener">معاينة العميل</a>` : '<button type="button" class="btn b2" data-lock>🔒 رابط العملاء</button>'}${prn ? '<button class="btn b2" id="kprint">طباعة الكتالوج</button>' : '<button type="button" class="btn b2" data-lock>🔒 طباعة الكتالوج</button>'}<button class="btn b2" id="kreps">أرقام المبيعات</button><button class="btn b2" id="kset">${ic('gear', 16)} الإعدادات</button><button class="btn b2" id="kadd">${ic('pl', 16)} منتج للكتالوج</button></div>
+<div class="row" style="margin-bottom:10px;flex-wrap:wrap">${pub ? `<button class="btn" id="kcopy">نسخ الرابط</button><a class="btn b2" href="${esc(link())}" target="_blank" rel="noopener">معاينة العميل</a>` : ''}${prn ? '<button class="btn b2" id="kprint">طباعة الكتالوج</button>' : ''}<button class="btn b2" id="kreps">أرقام المبيعات</button><button class="btn b2" id="kset">${ic('gear', 16)} الإعدادات</button><button class="btn b2" id="kadd">${ic('pl', 16)} منتج للكتالوج</button></div>
 <div class="row" style="flex-wrap:wrap"><select id="klist" style="max-width:240px"><option value="">الكتالوج الكامل</option>${m.set.lists.map(l => `<option value="${esc(l.id)}" ${l.id === listId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select><button class="btn b2 bs" id="knew">+ كتالوج جديد</button>${listId ? '<button class="btn b2 bs" id="kedit">تعديله</button>' : ''}<select id="kflt" style="max-width:200px">${[['all', `الكل (${n})`], ['img', `لها صور (${withImg})`], ['noimg', `بدون صور (${n - withImg})`], ['hid', 'المخفية']].map(o => `<option value="${o[0]}" ${flt === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
 <div id="kg" style="margin-top:10px"></div></div>`;
       const list = curList();
@@ -3951,7 +4021,6 @@ ${pages.map(([c, l], i) => `<section class="pg"><div class="band"></div><header>
       q('#kflt', box).onchange = e => { flt = e.target.value; draw(); };
       q('#klist', box).onchange = e => { listId = e.target.value; draw(); };
       q('#kreps', box).onclick = repsForm; q('#kset', box).onclick = settings; q('#kadd', box).onclick = () => editItem(null); q('#knew', box).onclick = () => listForm(); const ed = q('#kedit', box); if (ed) ed.onclick = () => listForm(curList());
-      qa('[data-lock]', box).forEach(b => b.onclick = () => __r('features').locked(S));
       const cp = q('#kcopy', box); if (cp) cp.onclick = async () => { try { await publish(S); } catch (e) { console.error(e); return toast('تعذّر نشر الكتالوج — تحقق من قواعد Firebase', 'bad'); } try { await navigator.clipboard.writeText(link()); toast('تم نسخ الرابط', 'ok'); } catch { prompt('انسخ الرابط', link()); } };
       const pr = q('#kprint', box); if (pr) pr.onclick = () => printCatalog(m, curList());
     };
@@ -4165,8 +4234,7 @@ input[type=checkbox].sw:focus-visible{outline:3px solid var(--pri);outline-offse
 .mo{position:relative}
 .pp-sec{margin:14px 0 6px;font-weight:700;font-size:13px;color:var(--pc);break-after:avoid}
 input[type=date],input[type=month]{direction:ltr;text-align:right}
-.sd-x{display:flex;gap:8px;margin-bottom:10px}
-.sd-x button{flex:1;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:inherit;font:inherit;font-weight:700;cursor:pointer}
+
 @media(max-width:900px){
  .app:has(.sd.open)::after{content:'';position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:35}
  .sd{max-width:85vw;overflow-y:auto;overscroll-behavior:contain}
@@ -4184,9 +4252,5 @@ input[type=date],input[type=month]{direction:ltr;text-align:right}
 }
 </style>
 <script>
-(()=>{const add=()=>{const sd=document.getElementById('sd');if(!sd||sd.querySelector('.sd-x'))return;const d=document.createElement('div');d.className='sd-x';d.innerHTML='<button type="button" data-x="back">→ رجوع</button><button type="button" data-x="hide">✕ إخفاء القائمة</button>';sd.prepend(d);};
-new MutationObserver(add).observe(document.documentElement,{childList:true,subtree:true});add();
-document.addEventListener('click',e=>{const sd=document.getElementById('sd');if(!sd)return;const x=e.target.closest('.sd-x button');
-if(x){if(x.dataset.x==='hide'){if(innerWidth>900)document.getElementById('mb')?.click();else sd.classList.remove('open');}else{sd.classList.remove('open');const b=document.getElementById('bk');if(b&&b.closest('.tp'))b.click();else history.back();}return;}
-if(sd.classList.contains('open')&&!sd.contains(e.target)&&!e.target.closest('#mb'))sd.classList.remove('open');});})();
+document.addEventListener('click',e=>{const sd=document.getElementById('sd');if(sd&&sd.classList.contains('open')&&!sd.contains(e.target)&&!e.target.closest('#mb'))sd.classList.remove('open');});
 </script>
