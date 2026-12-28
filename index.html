@@ -36,7 +36,7 @@ if('serviceWorker' in navigator)addEventListener('load',function(){navigator.ser
 <meta property="og:locale" content="ar_SA">
 <meta property="og:title" content="القطافي | نظام إدارة الأعمال">
 <meta property="og:description" content="نظام ذكي لإدارة الأعمال والمؤسسات.">
-<meta property="og:image" content="https://mazenalbshyry.github.io/catalog-/qutafi-app/preview.jpg?v=320">
+<meta property="og:image" content="https://gutafi.github.io/e/preview.jpg?v=330">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -44,7 +44,7 @@ if('serviceWorker' in navigator)addEventListener('load',function(){navigator.ser
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="القطافي | نظام إدارة الأعمال">
 <meta name="twitter:description" content="نظام ذكي لإدارة الأعمال والمؤسسات.">
-<meta name="twitter:image" content="https://mazenalbshyry.github.io/catalog-/qutafi-app/preview.jpg?v=320">
+<meta name="twitter:image" content="https://gutafi.github.io/e/preview.jpg?v=330">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://my-project-1-47ff0-default-rtdb.firebaseio.com">
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com">
@@ -744,7 +744,7 @@ const firebaseConfig = {
   measurementId: "G-446PV58FQL"
 };
 // رقم واتساب الدعم بصيغة دولية بلا + (غيّره إلى رقمك)
-const PLATFORM = { name: "قطافي", whatsapp: "966500000000" };
+const PLATFORM = { name: "قطافي", whatsapp: "966542066542" };
 // مفتاح reCAPTCHA v3 (Site key) لتفعيل App Check. اتركه فارغاً لتعطيله. راجع دليل الحماية.
 const APP_CHECK_SITE_KEY = "";
 const isOwner = u => !!u && u.emailVerified === true && (u.email || "").toLowerCase() === "mazenalbshyry97@gmail.com";
@@ -1838,6 +1838,7 @@ async function route() {
   qa('.sub').forEach(s => { if (q('a.on', s)) { s.classList.add('op'); q('[data-g="' + s.id.slice(2) + '"]')?.classList.add('op'); } });
   q('#sd').classList.remove('open'); const c = ctx.c;
   if (g && (g === 'owner' ? !isOwner() : hidden(g))) { c.innerHTML = '<div class="card">هذا القسم غير متاح لحسابك. تواصل مع مالك المنشأة.</div>'; return; }
+  if (p[0] === 'branchops' && !bxPaid()) { c.innerHTML = head('المنشأة', 'عمليات الفروع') + lockedNote(); return; }
   c.innerHTML = '<div class="mu">جارٍ التحميل…</div>';
   try {
     const V = { branchops: branchOpsPage, home: () => isOwner() && matchMedia('(max-width:700px)').matches ? ownerHome() : home(), branches: () => globalThis.QB.page(S, c), customers: () => crud(CFG.customers, h.includes('?new')), 'customer-settings': () => crud(CFG.cset), products, activity, suppliers: () => crud(CFG.suppliers), expenses: () => expPage(), costcenters: () => ccPage(), vehicles: () => crud(CFG.vehicles), pricelists, employees, payroll: () => payroll(), roles, branch: () => ctx.go('#/home'), dispatch: () => DISP.page(ctx, S, 'list'), 'dispatch-report': () => DISP.page(ctx, S, 'report'), drivers: () => DRV.list(), driver: () => DRV.profile(p[1]), rep: () => p[1] === 'staff' ? staffReport(p[2]) : REP[p[1]](), templates, links, linksadmin, branchacc: () => branchFrame('branchacc'), dailyrep: () => branchFrame('dailyrep'), catalog: catalogPage, settings, backup: backupPage, receipts: () => DOCS.receipts(ctx), docs: () => DOCS.list(ctx, p[1]), doc: () => DOCS.editor(ctx, p[1] === 'new' ? { type: p[2] } : { id: p[1] }), customer: () => DOCS.statement(ctx, 'customer', p[1]), supplier: () => DOCS.statement(ctx, 'supplier', p[1]) };
@@ -1853,7 +1854,8 @@ const bxBranches = () => [...new Set(['main', ...Object.keys(globalThis.QB.list 
 const bxMine = () => S.member?.branchId || 'main';
 const bxMe = () => isOwner() ? (BX.me || (globalThis.QB.view !== 'all' ? globalThis.QB.view : 'main')) : bxMine();
 const bxOwnerAll = () => isOwner() && !BX.me && globalThis.QB.view === 'all';
-const bxCan = () => isOwner() || S.member?.role === 'accountant';
+const bxPaid = () => { const f = S.org?.features || {}; return !!f.branchops && FT.live(f); };
+const bxCan = () => bxPaid() && (isOwner() || S.member?.role === 'accountant');
 const bxDay = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { weekday: 'long' }) : '';
 const bxNow = () => Date.now();
 const bxTime = t => t ? new Date(t).toLocaleTimeString('ar-SA-u-nu-latn', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -1880,9 +1882,10 @@ async function bxLocked(date, branch) { if (isOwner()) return false; const c = a
 
 // ---------- الزر في اللوحة الجانبية + عداد المعلّق
 function bxSidebar() {
-  if (!bxCan()) return; const set = document.querySelector('#sd [data-g1="settings"]'); if (!set) return;
+  if (!['owner', 'accountant'].includes(S.member?.role)) return; const set = document.querySelector('#sd [data-g1="settings"]'); if (!set) return;
   let a = document.getElementById('bxnav');
   if (!a) { a = document.createElement('a'); a.id = 'bxnav'; a.className = 'gr'; a.href = '#/branchops'; a.dataset.h = '#/branchops'; set.before(a); }
+  if (!bxPaid()) { a.style.display = ''; a.innerHTML = `${ic('swap')}<span>عمليات الفروع 🔒</span>`; qa('[data-bxq]').forEach(b => { b.style.display = 'none'; }); return; }
   const show = isOwner() || BX.cfg.on; a.style.display = show ? '' : 'none';
   const n = bxList().filter(o => o.status === 'pending' && (bxOwnerAll() || o.to === bxMe())).length;
   a.innerHTML = `${ic('swap')}<span>عمليات الفروع</span>${n ? `<span class="bx-n">${n}</span>` : ''}`;
@@ -1891,7 +1894,7 @@ function bxSidebar() {
 }
 function bxWatch() {
   BX.off?.forEach(f => { try { f(); } catch { } }); BX.off = []; BX.raw = {}; BX.cfg = { on: false, deduct: false }; BX.me = '';
-  if (!bxCan()) return;
+  if (!bxCan()) return bxSidebar();
   const sub = (p, f) => { const u = bxR.onValue(bxR.ref(db, p), s => { f(s.val()); bxSidebar(); }, e => { console.warn('branchOps', e); BX.denied = true; bxSidebar(); }); BX.off.push(u); };
   sub('organizations_branchOps/' + S.orgId, v => { BX.raw = v || {}; });
   sub('organizations_branchOpsCfg/' + S.orgId + '/main', v => { BX.cfg = { on: false, deduct: false, ...(v || {}) }; });
@@ -2867,7 +2870,7 @@ const REP = {
 };
 // ---------------- templates & settings
 const tabsT = act => `<div class="tabs no-print" style="margin-bottom:12px"><a href="#/templates" class="${act === 't' ? 'on' : ''}">القوالب</a><a href="#/links" class="${act === 'l' ? 'on' : ''}">الروابط</a>${isOwner() ? `<a href="#/linksadmin" class="${act === 'a' ? 'on' : ''}">إدارة الروابط</a>` : ''}${['owner', 'accountant'].includes(S.member.role) ? [['b', 'branchacc', 'عميل سريع'], ['d', 'dailyrep', 'التقرير اليومي'], ['c', 'catalog', 'الكتالوج']].map(x => `<a href="#/${x[1]}" class="${act === x[0] ? 'on' : ''}">${x[2]}${FT.has(S, x[1]) ? '' : ' 🔒'}</a>`).join('') : ''}</div>`;
-const lockedNote = () => `<div class="card"><h3>ميزة مدفوعة 🔒</h3><p class="mu">هذه الميزة غير مفعّلة لحسابك. تواصل مع إدارة النظام للاشتراك.</p><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${PLATFORM.whatsapp}?text=${encodeURIComponent('أرغب بالاشتراك في المميزات الإضافية — منشأة ' + (S.org.name || ''))}">تواصل عبر واتساب</a></div>`;
+const lockedNote = (t = '') => `<div class="card"><h3>${t ? t + ' — ' : ''}ميزة مدفوعة 🔒</h3>${FT.lockedBody(S)}</div>`;
 async function catalogPage() {
   if (!['owner', 'accountant'].includes(S.member.role) || !FT.has(S, 'catalog')) { ctx.c.innerHTML = head('القوالب', 'الكتالوج') + tabsT('c') + lockedNote(); return; }
   ctx.c.innerHTML = head('القوالب', 'الكتالوج') + tabsT('c') + '<div id="kbox"></div>';
@@ -2928,7 +2931,7 @@ async function templates() {
   const saveAll = async () => { await F.setDoc(D(S, 'settings', 'templates'), { ...cur, special: sp }); S.special = { ...sp }; };
   const demo = () => PR.sheet(S, { _sp: 1, title: 'فاتورة مبيعات', titleEn: 'INVOICE', no: 'INV-2026-000001', date: today(), boxes: [{ t: 'العميل', te: 'Customer', rows: [['الاسم', 'عميل تجريبي'], ['الجوال', '05xxxxxxxx'], ['الرقم الضريبي', '3000000000']] }, { t: 'بيانات المستند', te: 'Details', rows: [['التاريخ', today()], ['الحالة', 'مسدد']] }], table: { cols: [{ h: '#', w: '5%', a: 'ctr' }, { h: 'البند', he: 'Item' }, { h: 'الوحدة', he: 'Unit', a: 'ctr', w: '10%' }, { h: 'الكمية', he: 'Qty', a: 'ctr', w: '10%' }, { h: 'السعر', he: 'Price', a: 'ctr', w: '14%' }, { h: 'الإجمالي', he: 'Total', a: 'ctr', w: '16%' }], rows: [['1', 'أسمنت 50 كجم', 'كيس', '100', '18.00', '1,800.00'], ['2', 'حديد تسليح 12 مم', 'طن', '2', '2,450.00', '4,900.00']] }, totals: [['الإجمالي', '6,700.00 ر.س', 'grand']], words: 'ستة آلاف وسبعمائة ريال سعودي فقط لا غير', signs: ['توقيع المستلم', 'المحاسب'] });
   const draw = () => {
-    ctx.c.innerHTML = head('القوالب', 'قوالب المستندات') + tabsT('t') + `<div class="tp-hero ${sp.on ? 'on' : ''}" ${FT.has(S, 'special') ? '' : 'style="display:none"'}><i>${ic('pr', 26)}</i><div class="tx"><b>القالب الخاص — أبيض وأسود احترافي</b><p>عند التفعيل يُطبَّق على كل الفواتير والسندات وعروض الأسعار وسندات التسليم وفواتير الشراء. وعند الإيقاف تعود المستندات لشكلها الطبيعي فوراً.</p></div><div class="row" style="gap:10px;flex-wrap:wrap"><label class="tp-sw"><input type="checkbox" id="spOn" ${sp.on ? 'checked' : ''} ${isOwner() ? '' : 'disabled'}><s></s><span>${sp.on ? 'مفعّل' : 'متوقف'}</span></label><button type="button" class="btn b2 bs" id="spPv">معاينة</button>${isOwner() ? '<button type="button" class="btn bs" id="spSt">إعدادات القالب</button>' : ''}</div></div><div class="tp-g2">${T.map(([k, t, i]) => { const v = cur[k] || {}; return `<button type="button" class="tp-b" data-k="${k}"><i>${ic(i, 20)}</i><b>قالب ${t}</b><small><em style="background:${esc(v.color || '#C2410C')}"></em>${esc(v.title || 'العنوان الافتراضي')}</small><span>تعديل القالب ←</span></button>`; }).join('')}</div>`;
+    ctx.c.innerHTML = head('القوالب', 'قوالب المستندات') + tabsT('t') + `${FT.has(S, 'special') ? '' : lockedNote('القالب الخاص')}<div class="tp-hero ${sp.on ? 'on' : ''}" ${FT.has(S, 'special') ? '' : 'style="display:none"'}><i>${ic('pr', 26)}</i><div class="tx"><b>القالب الخاص — أبيض وأسود احترافي</b><p>عند التفعيل يُطبَّق على كل الفواتير والسندات وعروض الأسعار وسندات التسليم وفواتير الشراء. وعند الإيقاف تعود المستندات لشكلها الطبيعي فوراً.</p></div><div class="row" style="gap:10px;flex-wrap:wrap"><label class="tp-sw"><input type="checkbox" id="spOn" ${sp.on ? 'checked' : ''} ${isOwner() ? '' : 'disabled'}><s></s><span>${sp.on ? 'مفعّل' : 'متوقف'}</span></label><button type="button" class="btn b2 bs" id="spPv">معاينة</button>${isOwner() ? '<button type="button" class="btn bs" id="spSt">إعدادات القالب</button>' : ''}</div></div><div class="tp-g2">${T.map(([k, t, i]) => { const v = cur[k] || {}; return `<button type="button" class="tp-b" data-k="${k}"><i>${ic(i, 20)}</i><b>قالب ${t}</b><small><em style="background:${esc(v.color || '#C2410C')}"></em>${esc(v.title || 'العنوان الافتراضي')}</small><span>تعديل القالب ←</span></button>`; }).join('')}</div>`;
     q('#spOn').onchange = async e => { sp.on = e.target.checked; try { await saveAll(); toast(sp.on ? 'تم تفعيل القالب الخاص على كل المستندات' : 'عاد القالب الطبيعي', 'ok'); } catch (er) { console.error(er); toast('تعذر الحفظ', 'bad'); sp.on = !sp.on; } draw(); };
     q('#spPv').onclick = () => modal({ title: 'معاينة القالب الخاص', wide: true, body: `<div class="pvm">${demo()}</div>` });
     const st = q('#spSt'); if (st) st.onclick = () => modal({ title: 'إعدادات القالب الخاص', wide: true, submit: 'حفظ',
@@ -2951,7 +2954,7 @@ async function settings() {
   const fld = (k, l, t = 'text', ph = '', v) => `<label class="f">${l}<input name="${k}" type="${t}" value="${esc(v ?? o[k] ?? (k === 'currency' ? 'ر.س' : ''))}" placeholder="${esc(ph)}"></label>`;
   const TABS = [['id', 'الهوية والشعار', 'tpl'], ['contact', 'بيانات التواصل', 'users'], ['fin', 'الضريبة والعملة', 'wallet'], ['clr', 'ألوان المستندات', 'pr'], ['acc', 'الفرع وكلمة المرور', 'gear'], ['ctr', 'العقد والاشتراك', 'ck']];
   const fAcc = own && FT.has(S, 'staffacc'), fStm = own && FT.has(S, 'staffstmt');
-  if (fAcc || fStm) TABS.splice(5, 0, ['emps', 'حسابات الموظفين', 'users']);
+  if (own) TABS.splice(5, 0, ['emps', 'حسابات الموظفين' + (fAcc || fStm ? '' : ' 🔒'), 'users']);
   ctx.c.innerHTML = head('الإعدادات', 'إعدادات المنشأة', '<button type="button" class="btn b2" id="fr">كشف شامل</button>') + `<div class="st-tabs" id="stt">${TABS.map((t, i) => `<button type="button" data-t="${t[0]}" class="${i ? '' : 'on'}">${ic(t[2], 16)} ${t[1]}</button>`).join('')}</div>
 <form id="f"><fieldset ${own ? '' : 'disabled'} style="border:0;padding:0;margin:0">
 <section class="st-p on" data-p="id"><div class="card st-card"><h3><i>${ic('tpl', 18)}</i> شعار المنشأة</h3><p class="st-sub">يظهر في ترويسة لوحة التحكم وفي وسط ترويسة الفواتير والكشوفات المطبوعة. يفضّل شعار بخلفية شفافة.</p><div class="st-logo"><div class="lg-box" id="lgb"></div><div class="fx"><label class="btn b2 bs" for="lgf">${ic('pl', 14)} رفع الشعار</label> <input type="file" id="lgf" accept="image/*" hidden> <button type="button" class="btn b2 bs" id="lgx">إزالة</button><div class="sm mu" style="margin-top:8px">عند رفع الشعار تُستخلص ألوانه تلقائياً لمستنداتك (تبويب «ألوان المستندات»).</div></div></div>
@@ -2993,14 +2996,16 @@ async function staffAccounts(canPass, canStm) {
   try { ms = await all(S, 'members'); } catch (e) { console.warn(e); box.textContent = 'تعذر تحميل الموظفين'; return; }
   const SM = { active: ['نشط', ''], suspended: ['موقوف', 'pw'], requested: ['بانتظار الاعتماد', 'pi'], rejected: ['مرفوض', 'pd'], removed: ['محذوف', 'pd'] };
   box.className = '';
-  box.innerHTML = [['driver', 'السائقون'], ['accountant', 'المحاسبون']].map(([r, t]) => { const l = ms.filter(m => m.role === r); return `<h4 class="em-h">${t} <span class="pl pi">${l.length}</span></h4>${l.map(m => `<div class="em-row"><div class="em-id"><b>${esc(m.name || '—')}</b><span dir="ltr">${esc(m.email || '—')}</span></div>${badge(...(SM[m.status] || ['—', '']))}<div class="em-act">${canPass ? `<button type="button" class="btn b2 bs" data-pw="${m.id}">🔑 تغيير كلمة المرور</button>` : ''}${canStm ? `<button type="button" class="btn bs" data-stm="${m.id}">${ic('pr', 14)} طباعة كشف حساب</button>` : ''}</div></div>`).join('') || '<div class="mu sm">لا يوجد</div>'}`; }).join('');
+  if (!canPass && !canStm) { box.innerHTML = lockedNote(); return; }
+  box.innerHTML = [['driver', 'السائقون'], ['accountant', 'المحاسبون']].map(([r, t]) => { const l = ms.filter(m => m.role === r); return `<h4 class="em-h">${t} <span class="pl pi">${l.length}</span></h4>${l.map(m => `<div class="em-row"><div class="em-id"><b>${esc(m.name || '—')}</b><span dir="ltr">${esc(m.email || '—')}</span></div>${badge(...(SM[m.status] || ['—', '']))}<div class="em-act"><button type="button" class="btn b2 bs" data-pw="${m.id}">${canPass ? '🔑' : '🔒'} تغيير كلمة المرور</button><button type="button" class="btn bs" data-stm="${m.id}">${canStm ? ic('pr', 14) : '🔒'} طباعة كشف حساب</button></div></div>`).join('') || '<div class="mu sm">لا يوجد</div>'}`; }).join('');
   qa('[data-pw]', box).forEach(b => b.onclick = async () => {
+    if (!canPass) return FT.locked(S);
     const m = ms.find(x => x.id === b.dataset.pw); if (!m?.email) return toast('لا يوجد بريد لهذا الموظف', 'bad');
     if (!(await confirmBox(`سيُرسل إلى ${m.email} رابط يعيّن منه ${m.name} كلمة مرور جديدة. هل ترسله؟`))) return;
     try { auth.languageCode = 'ar'; await A.sendPasswordResetEmail(auth, m.email); toast('أُرسل الرابط. يفحص الموظف بريده، ومنه البريد المزعج', 'ok'); logAct(S, 'payroll', 'أرسل رابط تغيير كلمة المرور إلى ' + m.name); }
     catch (e) { console.warn(e); toast('تعذر إرسال الرابط، حاول بعد قليل', 'bad'); }
   });
-  qa('[data-stm]', box).forEach(b => b.onclick = () => stmtDialog(ms.find(x => x.id === b.dataset.stm)));
+  qa('[data-stm]', box).forEach(b => b.onclick = () => !canStm ? FT.locked(S) : stmtDialog(ms.find(x => x.id === b.dataset.stm)));
 }
 const mName = m => new Date(m + '-01T12:00:00').toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric' });
 function stmtDialog(m) {
@@ -3565,7 +3570,7 @@ function brandView() {
 const DEF = { suspendedMsg: 'نعتذر عن الإزعاج، فخدمة منشأتكم متوقفة مؤقتاً. نرجو التواصل مع مالك المنشأة أو مع فريق {n} وسنكون سعداء بمساعدتكم.', expelledMsg: 'تم إيقاف منشأتك. للحصول على السبب يرجى التواصل مع فريق دعم {n}.', pendingMsg: 'طلب منشأتك قيد المراجعة لدى فريق {n}. سنوثّق حسابك ونفعّله قريباً.' };
 async function settings() {
   const c = S.cfg || {};
-  q('#c').innerHTML = `<div class="hd"><div class="fx"><div class="cr">المنصة</div><h1>إعدادات المنصة والرسائل</h1></div></div><div class="pf-det"><form id="f" class="card"><div class="row">${inputField({ k: 'name', l: 'اسم النظام' }, c.name || 'قطافي')}${inputField({ k: 'whatsapp', l: 'رقم واتساب الدعم (بصيغة دولية)' }, c.whatsapp || '')}</div><div class="row" style="margin-top:10px">${inputField({ k: 'suspendedMsg', l: 'رسالة الإيقاف المؤقت', t: 'textarea' }, c.suspendedMsg || '')}</div><div class="row" style="margin-top:10px">${inputField({ k: 'expelledMsg', l: 'رسالة الطرد', t: 'textarea' }, c.expelledMsg || '')}</div><div class="row" style="margin-top:10px">${inputField({ k: 'pendingMsg', l: 'رسالة انتظار التوثيق', t: 'textarea' }, c.pendingMsg || '')}</div><div class="sm mu" style="margin-top:8px">اكتب {n} ليُستبدل باسم النظام. اترك الحقل فارغاً لاستخدام الرسالة الافتراضية.</div><button class="btn" style="margin-top:12px">حفظ</button></form><div class="card"><h3>معاينة الرسائل كما يراها الموظفون</h3>${[['suspendedMsg', 'موقوفة مؤقتاً'], ['expelledMsg', 'مطرودة'], ['pendingMsg', 'بانتظار التوثيق']].map(k => `<div class="sm mu" style="margin:10px 0 4px">${k[1]}</div><div class="pf-bub" data-pv="${k[0]}"></div>`).join('')}</div></div>`;
+  q('#c').innerHTML = `<div class="hd"><div class="fx"><div class="cr">المنصة</div><h1>إعدادات المنصة والرسائل</h1></div></div><div class="pf-det"><form id="f" class="card"><div class="row">${inputField({ k: 'name', l: 'اسم النظام' }, c.name || 'قطافي')}${inputField({ k: 'whatsapp', l: 'رقم واتساب الدعم (بصيغة دولية)' }, c.whatsapp || __r('config').PLATFORM.whatsapp)}</div><div class="row" style="margin-top:10px">${inputField({ k: 'suspendedMsg', l: 'رسالة الإيقاف المؤقت', t: 'textarea' }, c.suspendedMsg || '')}</div><div class="row" style="margin-top:10px">${inputField({ k: 'expelledMsg', l: 'رسالة الطرد', t: 'textarea' }, c.expelledMsg || '')}</div><div class="row" style="margin-top:10px">${inputField({ k: 'pendingMsg', l: 'رسالة انتظار التوثيق', t: 'textarea' }, c.pendingMsg || '')}</div><div class="sm mu" style="margin-top:8px">اكتب {n} ليُستبدل باسم النظام. اترك الحقل فارغاً لاستخدام الرسالة الافتراضية.</div><button class="btn" style="margin-top:12px">حفظ</button></form><div class="card"><h3>معاينة الرسائل كما يراها الموظفون</h3>${[['suspendedMsg', 'موقوفة مؤقتاً'], ['expelledMsg', 'مطرودة'], ['pendingMsg', 'بانتظار التوثيق']].map(k => `<div class="sm mu" style="margin:10px 0 4px">${k[1]}</div><div class="pf-bub" data-pv="${k[0]}"></div>`).join('')}</div></div>`;
   const f = q('#f'); const pv = () => qa('[data-pv]').forEach(el => { const k = el.dataset.pv; el.textContent = (f[k].value.trim() || DEF[k]).replace('{n}', f.name.value || 'قطافي'); }); f.oninput = pv; pv();
   f.onsubmit = async e => { e.preventDefault(); try { const d = Object.fromEntries(new FormData(e.target)); const nd = { ...(S.cfg || {}), ...d }; await F.setDoc(F.doc(db, 'platform', 'config'), nd); S.cfg = nd; toast('تم الحفظ', 'ok'); } catch (er) { toast(er.message, 'bad'); } };
 }
@@ -3591,10 +3596,13 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}input::-webkit
 @media screen and (max-width:699px){.dt{min-width:760px!important}}</style>`;
 };
 __defs['features'] = () => {
-  const LIST = [['catalog', 'الكتالوج'], ['catPublic', 'رابط الكتالوج للعملاء'], ['catPrint', 'طباعة الكتالوج'], ['branchacc', 'عميل سريع'], ['dailyrep', 'التقرير اليومي والشهري'], ['special', 'القوالب الخاصة'], ['staffacc', 'حسابات الموظفين وكلمات المرور'], ['staffstmt', 'كشف حساب الموظف الشامل']];
+  const LIST = [['catalog', 'الكتالوج'], ['catPublic', 'رابط الكتالوج للعملاء'], ['catPrint', 'طباعة الكتالوج'], ['branchacc', 'عميل سريع'], ['dailyrep', 'التقرير اليومي والشهري'], ['special', 'القوالب الخاصة'], ['staffacc', 'حسابات الموظفين وكلمات المرور'], ['staffstmt', 'كشف حساب الموظف الشامل'], ['branchops', 'عمليات الفروع']];
   const live = f => !f?.until || f.until > Date.now();
   const has = (S, k) => { const f = S.org?.features || {}; return !!f[k] && live(f) && (S.member?.role === 'owner' || (S.member?.role === 'accountant' && !!f.users?.[S.user.uid])); };
-  return { LIST, has, live };
+  const waLink = S => `https://wa.me/${String(S.cfg?.whatsapp || __r('config').PLATFORM.whatsapp).replace(/\D/g, '').replace(/^00/, '')}?text=${encodeURIComponent('أرغب بالاشتراك في المميزات المدفوعة — منشأة ' + (S.org?.name || ''))}`;
+  const lockedBody = S => { const { esc } = __r('ui'); return `<p class="mu">هذه الميزة غير مفعّلة لحسابك. تواصل مع إدارة النظام للاشتراك.</p><a class="btn" target="_blank" rel="noopener" href="${esc(waLink(S))}">تواصل عبر واتساب</a><div class="sm mu" style="margin-top:8px">فريق دعم قطافي: <b dir="ltr">+${esc(waLink(S).split('/')[3].split('?')[0])}</b></div>`; };
+  const locked = S => __r('ui').modal({ title: 'ميزة مدفوعة 🔒', body: lockedBody(S), submit: 'حسناً', onSubmit: async () => { } });
+  return { LIST, has, live, lockedBody, locked };
 };
 __defs['catalog'] = () => {
   const { db, F, R } = __r('firebase');
@@ -3931,7 +3939,7 @@ ${pages.map(([c, l], i) => `<section class="pg"><div class="band"></div><header>
       if (!m.set.lists.some(l => l.id === listId)) listId = '';
       const n = m.items.length, withImg = m.items.filter(p => p.img).length;
       box.innerHTML = `<div class="kt kt-bg" style="${vars(m.colors)};border-radius:24px;padding:14px">${hero(m.co, m.set)}${tickOf(m.set)}
-<div class="row" style="margin-bottom:10px;flex-wrap:wrap">${pub ? `<button class="btn" id="kcopy">نسخ الرابط</button><a class="btn b2" href="${esc(link())}" target="_blank" rel="noopener">معاينة العميل</a>` : ''}${prn ? '<button class="btn b2" id="kprint">طباعة الكتالوج</button>' : ''}<button class="btn b2" id="kreps">أرقام المبيعات</button><button class="btn b2" id="kset">${ic('gear', 16)} الإعدادات</button><button class="btn b2" id="kadd">${ic('pl', 16)} منتج للكتالوج</button></div>
+<div class="row" style="margin-bottom:10px;flex-wrap:wrap">${pub ? `<button class="btn" id="kcopy">نسخ الرابط</button><a class="btn b2" href="${esc(link())}" target="_blank" rel="noopener">معاينة العميل</a>` : '<button type="button" class="btn b2" data-lock>🔒 رابط العملاء</button>'}${prn ? '<button class="btn b2" id="kprint">طباعة الكتالوج</button>' : '<button type="button" class="btn b2" data-lock>🔒 طباعة الكتالوج</button>'}<button class="btn b2" id="kreps">أرقام المبيعات</button><button class="btn b2" id="kset">${ic('gear', 16)} الإعدادات</button><button class="btn b2" id="kadd">${ic('pl', 16)} منتج للكتالوج</button></div>
 <div class="row" style="flex-wrap:wrap"><select id="klist" style="max-width:240px"><option value="">الكتالوج الكامل</option>${m.set.lists.map(l => `<option value="${esc(l.id)}" ${l.id === listId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select><button class="btn b2 bs" id="knew">+ كتالوج جديد</button>${listId ? '<button class="btn b2 bs" id="kedit">تعديله</button>' : ''}<select id="kflt" style="max-width:200px">${[['all', `الكل (${n})`], ['img', `لها صور (${withImg})`], ['noimg', `بدون صور (${n - withImg})`], ['hid', 'المخفية']].map(o => `<option value="${o[0]}" ${flt === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
 <div id="kg" style="margin-top:10px"></div></div>`;
       const list = curList();
@@ -3943,6 +3951,7 @@ ${pages.map(([c, l], i) => `<section class="pg"><div class="band"></div><header>
       q('#kflt', box).onchange = e => { flt = e.target.value; draw(); };
       q('#klist', box).onchange = e => { listId = e.target.value; draw(); };
       q('#kreps', box).onclick = repsForm; q('#kset', box).onclick = settings; q('#kadd', box).onclick = () => editItem(null); q('#knew', box).onclick = () => listForm(); const ed = q('#kedit', box); if (ed) ed.onclick = () => listForm(curList());
+      qa('[data-lock]', box).forEach(b => b.onclick = () => __r('features').locked(S));
       const cp = q('#kcopy', box); if (cp) cp.onclick = async () => { try { await publish(S); } catch (e) { console.error(e); return toast('تعذّر نشر الكتالوج — تحقق من قواعد Firebase', 'bad'); } try { await navigator.clipboard.writeText(link()); toast('تم نسخ الرابط', 'ok'); } catch { prompt('انسخ الرابط', link()); } };
       const pr = q('#kprint', box); if (pr) pr.onclick = () => printCatalog(m, curList());
     };
@@ -3978,7 +3987,7 @@ const MSG = {
   pending: 'طلب منشأتك قيد المراجعة لدى فريق {n}. سنوثّق حسابك ونفعّله قريباً.'
 };
 const msgOf = k => (S.cfg[k + 'Msg'] || MSG[k]).replace('{n}', S.cfg.name || PLATFORM.name);
-const wa = () => `https://wa.me/${(S.cfg.whatsapp || PLATFORM.whatsapp).replace(/\D/g, '')}`;
+const wa = () => `https://wa.me/${(S.cfg.whatsapp || PLATFORM.whatsapp).replace(/\D/g, '').replace(/^00/, '')}`;
 
 const withT = (p, ms = 9000) => Promise.race([p, new Promise((_, r) => setTimeout(() => r({ code: 'timeout' }), ms))]);
 function fail(e) {
