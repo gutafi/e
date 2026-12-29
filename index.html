@@ -4333,8 +4333,21 @@ function showAuth(mode = 'login') {
   const fg = q('#fg'); if (fg) fg.onclick = async e => { e.preventDefault(); const em = f.email.value.trim(); if (!em) return toast('اكتب بريدك أولاً'); try { await A.sendPasswordResetEmail(auth, em); toast('أُرسل رابط استعادة كلمة المرور إلى بريدك', 'ok'); } catch (er) { toast(errText(er), 'bad'); } };
 }
 const genCode = () => { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r = n => Array.from({ length: n }, () => c[Math.floor(Math.random() * c.length)]).join(''); return `${r(4)}-${r(4)}`; };
+// إنشاء الحساب، أو استكمال حساب سابق توقف تسجيله قبل حفظ بياناته
+async function getCred(d) {
+  if (d._cred) return d._cred;
+  const email = d.email.trim();
+  try { const c = await A.createUserWithEmailAndPassword(auth, email, d.password); return { user: c.user, fresh: true }; }
+  catch (e) {
+    if (e?.code !== 'auth/email-already-in-use') throw e;
+    let c; try { c = await A.signInWithEmailAndPassword(auth, email, d.password); } catch { throw e; }
+    if ((await F.getDoc(F.doc(db, 'users', c.user.uid))).exists()) throw e;
+    return { user: c.user, fresh: false };
+  }
+}
 async function registerOrg(d) {
-  const cred = d._cred || await A.createUserWithEmailAndPassword(auth, d.email.trim(), d.password); const uid = cred.user.uid;
+  const cred = await getCred(d); const uid = cred.user.uid;
+  try {
   const orgRef = F.doc(F.collection(db, 'organizations')); let code, tries = 0;
   do { code = genCode(); const ex = await F.getDoc(F.doc(db, 'orgCodes', code)); if (!ex.exists()) break; } while (++tries < 5);
   const b = F.writeBatch(db); const ts = F.serverTimestamp();
@@ -4343,16 +4356,17 @@ async function registerOrg(d) {
   b.set(F.doc(db, 'organizations', orgRef.id, 'members', uid), { userId: uid, name: d.name, email: d.email.trim(), phone: d.phone, role: 'owner', status: 'active', hidden: [], createdAt: ts });
   b.set(F.doc(db, 'orgCodes', code), { orgId: orgRef.id, name: d.org });
   await b.commit();
+  } catch (e) { if (cred.fresh) await A.deleteUser(cred.user).catch(() => { }); throw e; }
 }
 async function joinOrg(d) {
-  const code = d.code.trim().toUpperCase(); const cred = d._cred || await A.createUserWithEmailAndPassword(auth, d.email.trim(), d.password); const uid = cred.user.uid;
+  const code = d.code.trim().toUpperCase(); const cred = await getCred(d); const uid = cred.user.uid;
   try {
     const c = await F.getDoc(F.doc(db, 'orgCodes', code)); if (!c.exists()) throw { message: 'رمز المنشأة غير صحيح' };
     const orgId = c.data().orgId; const b = F.writeBatch(db); const ts = F.serverTimestamp();
     b.set(F.doc(db, 'users', uid), { name: d.name, email: d.email.trim(), orgId, createdAt: ts });
     b.set(F.doc(db, 'organizations', orgId, 'members', uid), { userId: uid, name: d.name, email: d.email.trim(), phone: d.phone, role: '', status: 'requested', joinCode: code, hidden: [], createdAt: ts });
     await b.commit();
-  } catch (e) { await A.deleteUser(cred.user).catch(() => { }); throw e; }
+  } catch (e) { if (d._cred || cred.fresh) await A.deleteUser(cred.user).catch(() => { }); throw e; }
 }
 // ---------------- session / state
 function clear() { S.unsub.forEach(u => u()); S.unsub = []; try { F.reset(); } catch { } S.org = S.member = S.orgId = null; S.key = null; }
